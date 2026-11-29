@@ -61,3 +61,64 @@ def test_to_row_missing_field():
     del detail["currentTotalFreeSpaces"]
     with pytest.raises(ValueError):
         to_row(detail)
+
+
+class _Resp:
+    def __init__(self, status, payload=None):
+        self.status_code = status
+        self._payload = payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self):
+        return self._payload
+
+
+class _Session:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    def get(self, url, timeout):
+        self.calls += 1
+        return self.responses.pop(0)
+
+
+def test_get_json_retries_on_403():
+    from pr_occupancy_collect import get_json
+
+    session = _Session([_Resp(403), _Resp(200, {"id": "FQMPE"})])
+    waits = []
+    assert get_json(session, "u", sleep=waits.append) == {"id": "FQMPE"}
+    assert session.calls == 2 and waits == [5]
+
+
+def test_get_json_gives_up():
+    from pr_occupancy_collect import get_json
+
+    session = _Session([_Resp(403)] * 3)
+    with pytest.raises(RuntimeError):
+        get_json(session, "u", sleep=lambda s: None)
+    assert session.calls == 3
+
+
+def test_mersch_fetched_first():
+    from pr_occupancy_collect import order_sites
+
+    sites = [{"id": "RDWRW"}, {"id": "YAX3J"}, {"id": "FQMPE"}]
+    assert order_sites(sites)[0]["id"] == "FQMPE"
+
+
+def test_optional_failures_do_not_fail_run():
+    from pr_occupancy_collect import check_outcome
+
+    check_outcome(["FQMPE", "YAX3J"], ["P8K2N: 403"])
+
+
+def test_missing_mersch_fails_run():
+    from pr_occupancy_collect import check_outcome
+
+    with pytest.raises(RuntimeError):
+        check_outcome(["YAX3J"], ["FQMPE: 403"])
