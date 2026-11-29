@@ -17,15 +17,26 @@ Cleaned columns and the Mersch filter live in the staging views
 
 from datetime import datetime, timedelta, timezone
 import json
+import logging
+import time
 
 import pendulum
 import requests
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.sdk import dag, task
 
+log = logging.getLogger(__name__)
+
 BASE_URL = "https://pr-mobile-a.cfl.lu/OpenData/ParkAndRide/"
 TIMEOUT_S = 15
-
+# The API answers 403 when requests come too fast (seen on 2026-11-29: the
+# first 3 sites returned 200, the next 5 got 403). Pace and retry politely.
+HEADERS = {"User-Agent": "odm-mersch-parking/1.0 (open data collector)"}
+PAUSE_S = 2.0
+RETRY_STATUSES = {403, 429, 500, 502, 503, 504}
+BACKOFF_S = (5, 15)
+# Sites that must be collected for the run to succeed; the others are best effort
+REQUIRED_IDS = {"FQMPE"}  # Mersch
 
 def _as_list(payload):
     """The list endpoint returns a bare JSON array of sites."""
@@ -57,6 +68,34 @@ def to_row(detail):
     }
 
 
+def order_sites(sites):
+    """Required sites first, so they are fetched before any throttling."""
+    return sorted(sites, key=lambda site: site["id"] not in REQUIRED_IDS)
+
+
+def get_json(session, url, sleep=time.sleep):
+    """GET with retries on throttling and server errors."""
+    for attempt, wait in enumerate((*BACKOFF_S, None)):
+        r = session.get(url, timeout=TIMEOUT_S)
+        if r.status_code in RETRY_STATUSES and wait is not None:
+            log.warning("%s returned %s, retry %d in %ss", url, r.status_code, attempt + 1, wait)
+            sleep(wait)
+            continue
+        r.raise_for_status()
+        return r.json()
+
+
+def check_outcome(collected, failures):
+    """Fail only when a required site is missing or nothing was collected."""
+    missing_required = REQUIRED_IDS - set(collected)
+    if missing_required or not collected:
+        raise RuntimeError(
+            f"Required site(s) {sorted(missing_required)} not collected; failures: {failures}"
+        )
+    if failures:
+        log.warning("%d optional site(s) skipped this run: %s", len(failures), failures)
+
+
 @dag(
     dag_id="pr_occupancy_collect",
     schedule="*/5 * * * *",
@@ -73,19 +112,17 @@ def pr_occupancy_collect():
     def fetch_and_store():
         collected_at = datetime.now(timezone.utc).replace(second=0, microsecond=0)
         session = requests.Session()
-        resp = session.get(BASE_URL, timeout=TIMEOUT_S)
-        resp.raise_for_status()
-        sites = _as_list(resp.json())
+        session.headers.update(HEADERS)
+        sites = order_sites(_as_list(get_json(session, BASE_URL)))
 
         hook = PostgresHook(postgres_conn_id="odm_raw")
-        failures = []
+        collected, failures = [], []
 
         for site in sites:
             pr_id = site["id"]
+            time.sleep(PAUSE_S)
             try:
-                r = session.get(f"{BASE_URL}{pr_id}", timeout=TIMEOUT_S)
-                r.raise_for_status()
-                d = r.json()
+                d = get_json(session, f"{BASE_URL}{pr_id}")
                 row = to_row(d)
                 hook.run(
                     """
@@ -105,12 +142,11 @@ def pr_occupancy_collect():
                         json.dumps(d),
                     ),
                 )
+                collected.append(pr_id)
             except Exception as exc:  # keep collecting the other sites
                 failures.append(f"{pr_id}: {exc}")
 
-        if failures:
-            # Mark the run as failed so gaps are visible in the UI
-            raise RuntimeError(f"{len(failures)} site(s) failed: {failures}")
+        check_outcome(collected, failures)
 
     fetch_and_store()
 
