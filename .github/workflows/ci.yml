@@ -17,6 +17,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
+          cache-dependency-path: requirements-dev.txt
       - name: Install Airflow (pinned with official constraints)
         run: |
           pip install -r requirements-dev.txt \
