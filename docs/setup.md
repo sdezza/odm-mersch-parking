@@ -49,8 +49,11 @@ docker compose exec postgres psql -U odm -d odm -c \
 
 ## Update
 
+Automatic: every push to `main` that passes CI is deployed by the `deploy` job
+(see [Continuous deployment](#continuous-deployment)). By hand on the server:
+
 ```bash
-git pull   # DAGs are picked up automatically
+./scripts/deploy.sh   # git pull --ff-only, docker compose up -d, health check
 ```
 
 Staging views are created by the `odm_schema_setup` DAG (runs once when it appears).
@@ -69,3 +72,31 @@ pytest -q tests
 ```
 
 CI (GitHub Actions) also runs `initdb/` and the staging SQL on a throwaway Postgres.
+
+## Continuous deployment
+
+`.github/workflows/ci.yml` runs the `deploy` job after `dags` and `sql` pass on `main`.
+It connects over SSH with a dedicated key that can only run `scripts/deploy.sh`
+(forced command in `authorized_keys`), so a leaked key cannot open a shell.
+
+One-time setup, on the server as `sam` (after `scripts/deploy.sh` is on the server):
+
+```bash
+ssh-keygen -t ed25519 -N "" -C github-deploy -f ~/.ssh/github_deploy
+echo "command=\"$HOME/odm-mersch-parking/scripts/deploy.sh\",restrict $(cat ~/.ssh/github_deploy.pub)" >> ~/.ssh/authorized_keys
+awk '{print "srv2217233.hstgr.cloud", $1, $2}' /etc/ssh/ssh_host_ed25519_key.pub   # -> DEPLOY_KNOWN_HOSTS
+cat ~/.ssh/github_deploy                                                            # -> DEPLOY_SSH_KEY
+rm ~/.ssh/github_deploy ~/.ssh/github_deploy.pub
+```
+
+GitHub, Settings > Environments > `production` > Environment secrets:
+
+| Secret | Value |
+| --- | --- |
+| `DEPLOY_HOST` | `srv2217233.hstgr.cloud` |
+| `DEPLOY_USER` | `sam` |
+| `DEPLOY_SSH_KEY` | the private key printed above (whole block) |
+| `DEPLOY_KNOWN_HOSTS` | the `srv2217233.hstgr.cloud ssh-ed25519 ...` line |
+
+Until the secrets exist, the job is skipped with a warning.
+To revoke: delete the `github-deploy` line from `~/.ssh/authorized_keys`.
