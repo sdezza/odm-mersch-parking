@@ -13,9 +13,12 @@ docker compose up -d
 docker compose ps
 ```
 
-## Access (SSH tunnel)
+## Access
 
-The UI and Postgres listen on `127.0.0.1` only. From your laptop:
+Airflow UI: `https://<AIRFLOW_DOMAIN>` (HTTPS certificate issued automatically by Traefik).
+Ports 80 and 443 must be open in the provider firewall.
+
+Postgres stays on `127.0.0.1` only. Use an SSH tunnel from your laptop:
 
 ```bash
 ssh -N -L 8080:127.0.0.1:8080 -L 5432:127.0.0.1:5432 sam@<server-ip>

@@ -3,7 +3,7 @@
 #   - LocalExecutor (no Celery, no Redis, no worker, no Flower)
 #   - no triggerer (no deferrable tasks here)
 #   - one Postgres instance with two databases: "airflow" (metadata) and "odm" (data)
-#   - UI bound to 127.0.0.1 only: reachable through an SSH tunnel, never from the internet
+#   - UI published over HTTPS by Traefik (Let's Encrypt), Postgres stays local-only
 #   - all secrets in .env (never committed)
 
 x-airflow-common: &airflow-common
@@ -17,6 +17,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__API_AUTH__JWT_SECRET: ${JWT_SECRET}
     AIRFLOW__API_AUTH__JWT_ISSUER: odm
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API__BASE_URL: https://${AIRFLOW_DOMAIN}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CORE__DEFAULT_TIMEZONE: utc
@@ -38,6 +39,28 @@ x-airflow-common: &airflow-common
       condition: service_healthy
 
 services:
+  traefik:
+    image: traefik:v3
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.le.acme.tlschallenge=true
+      - --certificatesresolvers.le.acme.email=${ACME_EMAIL}
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      - --log.level=INFO
+    ports:
+      # Explicit 0.0.0.0: the Docker daemon defaults to 127.0.0.1 on this host
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - letsencrypt:/letsencrypt
+    restart: always
+
   postgres:
     image: postgres:16
     environment:
@@ -62,7 +85,18 @@ services:
     <<: *airflow-common
     command: api-server
     ports:
+      # Still reachable through the SSH tunnel as a fallback
       - "127.0.0.1:8080:8080"
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.airflow.rule=Host(`${AIRFLOW_DOMAIN}`)
+      - traefik.http.routers.airflow.entrypoints=websecure
+      - traefik.http.routers.airflow.tls.certresolver=le
+      - traefik.http.routers.airflow.middlewares=airflow-headers
+      - traefik.http.middlewares.airflow-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.airflow-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.airflow-headers.headers.frameDeny=true
+      - traefik.http.services.airflow.loadbalancer.server.port=8080
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
       interval: 30s
@@ -124,3 +158,4 @@ services:
 
 volumes:
   postgres-db-volume:
+  letsencrypt:
