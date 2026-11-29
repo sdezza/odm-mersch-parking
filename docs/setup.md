@@ -33,8 +33,39 @@ docker compose exec postgres psql -U odm -d odm -c \
   "SELECT pr_name, count(*), max(collected_at) FROM raw.pr_occupancy GROUP BY 1;"
 ```
 
+## Data layers
+
+- `raw.pr_occupancy`: one untouched snapshot per P+R every 5 minutes (append-only).
+- `staging.pr_occupancy`: typed, cleaned columns from the payload, local time, `is_valid` flag.
+- `staging.pr_occupancy_mersch`: the same, Mersch only (CFL id `FQMPE`, 405 spaces).
+
+API units: `occupancy_rate` is a ratio 0..1, `free_spaces` and capacities are counts.
+
+```bash
+docker compose exec postgres psql -U odm -d odm -c \
+  "SELECT collected_at_local, free_spaces, occupied_spaces, occupancy_rate
+   FROM staging.pr_occupancy_mersch ORDER BY collected_at DESC LIMIT 12;"
+```
+
 ## Update
 
 ```bash
 git pull   # DAGs are picked up automatically
 ```
+
+Staging views are created by the `odm_schema_setup` DAG (runs once when it appears).
+After a change to `dags/sql/staging.sql`, trigger it again:
+
+```bash
+docker compose exec airflow-scheduler airflow dags trigger odm_schema_setup
+```
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt \
+  --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.2/constraints-3.12.txt
+pytest -q tests
+```
+
+CI (GitHub Actions) also runs `initdb/` and the staging SQL on a throwaway Postgres.

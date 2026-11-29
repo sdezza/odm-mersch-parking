@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  dags:
+    runs-on: ubuntu-latest
+    env:
+      AIRFLOW_VERSION: "3.3.2"
+      PYTHON_VERSION: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Install Airflow (pinned with official constraints)
+        run: |
+          pip install -r requirements-dev.txt \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+      - name: DAG import and mapping tests
+        env:
+          AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+        run: |
+          pytest -q tests
+
+  sql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: airflow
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: airflow
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U airflow" --health-interval 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPASSWORD: ci
+      POSTGRES_USER: airflow
+      POSTGRES_DB: airflow
+      ODM_DB_PASSWORD: ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run initdb, staging SQL and checks
+        run: |
+          bash initdb/01-odm.sh
+          export PGPASSWORD=ci
+          psql -v ON_ERROR_STOP=1 -U odm -d odm -f dags/sql/staging.sql
+          # Apply twice: the staging SQL must be idempotent
+          psql -v ON_ERROR_STOP=1 -U odm -d odm -f dags/sql/staging.sql
+          psql -v ON_ERROR_STOP=1 -U odm -d odm \
+            -v detail="$(cat tests/fixtures/pr_detail_mersch.json)" \
+            -f tests/test_staging.sql

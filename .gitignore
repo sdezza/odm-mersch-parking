@@ -1,8 +1,9 @@
+*.pyc
 .env
-logs/
+.ipynb_checkpoints/
+.pytest_cache/
+.venv/
+__pycache__/
 config/airflow.cfg
 data/
-__pycache__/
-*.pyc
-.ipynb_checkpoints/
-.venv/
+logs/
