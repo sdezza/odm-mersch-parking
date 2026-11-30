@@ -2,6 +2,7 @@
 jupyterlab
 ipykernel
 pandas
+openpyxl  # SNCT vehicle files are .xlsx
 sqlalchemy
 psycopg2-binary
 python-dotenv
