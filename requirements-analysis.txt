@@ -1,0 +1,15 @@
+# Laptop analysis environment (notebooks/), separate from the Airflow test deps
+jupyterlab
+ipykernel
+pandas
+sqlalchemy
+psycopg2-binary
+python-dotenv
+matplotlib
+plotly
+# Static context data (OSM / data.public.lu)
+requests
+geopandas
+# Git hygiene for notebooks
+pre-commit
+nbstripout

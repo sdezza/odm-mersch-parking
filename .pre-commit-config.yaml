@@ -1,0 +1,22 @@
+# Install once per clone: .venv/bin/pre-commit install
+repos:
+  - repo: https://github.com/kynan/nbstripout
+    rev: 0.9.2
+    hooks:
+      - id: nbstripout  # outputs can echo data or env values: never commit them
+
+  - repo: local
+    hooks:
+      # Blocks the real ODM password from the local .env, anywhere in the commit.
+      # grep -l prints only file names, never the value.
+      - id: no-odm-password
+        name: no ODM password in committed files
+        language: system
+        entry: bash -c 'v=$(sed -n "s/^ODM_DB_PASSWORD=//p" .env 2>/dev/null | tail -1); [ -z "$v" ] || ! grep -lF -- "$v" "$@"' --
+        exclude: ^\.env$
+      # Generic hard-coded credentials in notebooks and Python code
+      - id: no-inline-credentials
+        name: no inline passwords or DB URLs with credentials
+        language: pygrep
+        entry: (?i)(passw(or)?d|pwd)\s*[=:]\s*["'][^"'\s]{4,}["']|postgres(ql)?(\+\w+)?://[^:/\s"']+:[^@/\s"']+@
+        files: \.(ipynb|py)$
