@@ -48,7 +48,7 @@ jobs:
       ODM_DB_PASSWORD: ci
     steps:
       - uses: actions/checkout@v4
-      - name: Run initdb, staging SQL and checks
+      - name: Run initdb, staging and analysis SQL, and checks
         run: |
           bash initdb/01-odm.sh
           export PGPASSWORD=ci
@@ -58,6 +58,9 @@ jobs:
           psql -v ON_ERROR_STOP=1 -U odm -d odm \
             -v detail="$(cat tests/fixtures/pr_detail_mersch.json)" \
             -f tests/test_staging.sql
+          psql -v ON_ERROR_STOP=1 -U odm -d odm -f dags/sql/analysis.sql
+          psql -v ON_ERROR_STOP=1 -U odm -d odm -f dags/sql/analysis.sql
+          psql -v ON_ERROR_STOP=1 -U odm -d odm -f tests/test_analysis.sql
 
   deploy:
     # Continuous deployment: only after both test jobs pass on a push to main

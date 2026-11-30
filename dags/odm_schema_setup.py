@@ -1,4 +1,4 @@
-"""Create or update the staging views (dags/sql/staging.sql).
+"""Create or update the staging and analysis views (dags/sql/*.sql).
 
 initdb/ only runs on an empty Postgres volume, so schema changes made after
 the first start are applied here. The SQL is idempotent: this DAG runs once
@@ -11,7 +11,9 @@ import pendulum
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from airflow.sdk import dag, task
 
-SQL_FILE = Path(__file__).parent / "sql" / "staging.sql"
+SQL_DIR = Path(__file__).parent / "sql"
+# Applied in this order: analysis views read the staging views
+SQL_FILES = ("staging.sql", "analysis.sql")
 
 
 @dag(
@@ -26,7 +28,9 @@ def odm_schema_setup():
 
     @task
     def apply_staging_sql():
-        PostgresHook(postgres_conn_id="odm_raw").run(SQL_FILE.read_text())
+        hook = PostgresHook(postgres_conn_id="odm_raw")
+        for name in SQL_FILES:
+            hook.run((SQL_DIR / name).read_text())
 
     apply_staging_sql()
 
