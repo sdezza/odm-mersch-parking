@@ -3,6 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
+    # Analysis-only merges must not redeploy the VPS (mixed commits still run)
+    paths-ignore:
+      - "notebooks/**"
+      - "requirements-analysis.txt"
+      - ".pre-commit-config.yaml"
   pull_request:
 
 jobs:
