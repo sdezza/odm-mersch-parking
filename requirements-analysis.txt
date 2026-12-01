@@ -3,6 +3,7 @@ jupyterlab
 ipykernel
 pandas
 openpyxl  # SNCT vehicle files are .xlsx
+python-calamine  # fast reader for the 150 MB PCH traffic .xlsx
 sqlalchemy
 psycopg2-binary
 python-dotenv
