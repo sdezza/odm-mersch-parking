@@ -4,6 +4,8 @@ repos:
     rev: 0.9.2
     hooks:
       - id: nbstripout  # outputs can echo data or env values: never commit them
+        # Module call: some Windows policies block the nbstripout.exe launcher
+        entry: python -m nbstripout
 
   - repo: local
     hooks:
