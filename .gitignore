@@ -8,3 +8,4 @@ config/airflow.cfg
 data/
 logs/
 .deploy.lock
+analysis/output/

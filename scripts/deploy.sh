@@ -37,9 +37,9 @@ if [ "$healthy" != true ]; then
 fi
 echo "Airflow is healthy"
 
-# Staging views are (re)created by a DAG: trigger it when its SQL changed
-if [ "$before" != "$after" ] && ! git diff --quiet "$before" "$after" -- dags/sql/staging.sql; then
-  echo "staging.sql changed, triggering odm_schema_setup"
+# Staging and analysis views are (re)created by a DAG: trigger it when their SQL changed
+if [ "$before" != "$after" ] && ! git diff --quiet "$before" "$after" -- dags/sql/; then
+  echo "dags/sql changed, triggering odm_schema_setup"
   docker compose exec -T airflow-scheduler airflow dags trigger odm_schema_setup \
     || echo "Could not trigger odm_schema_setup, run it by hand" >&2
 fi
