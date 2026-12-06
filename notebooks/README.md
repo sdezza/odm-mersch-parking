@@ -6,6 +6,7 @@ Exploration des données collectées par Airflow sur le VPS (`staging.pr_occupan
 | --- | --- |
 | `00_connexion.ipynb` | Test de connexion : quelques lignes de Mersch |
 | `01_exploration.ipynb` | Analyse exploratoire |
+| `02_presentation.ipynb` | Analyse finale : une hypothèse par chapitre, données ouvertes et P+R |
 
 ## Installation (une fois)
 
